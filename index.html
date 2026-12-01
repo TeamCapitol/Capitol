@@ -881,7 +881,7 @@
    KONFIGURATION
    ============================================================ */
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxxp3oBLzHrr90CqVCO1wuY_UcFMaHdn87BdLKd0byGG6S7Hc-HUIrwEG66NhwhKuS9Eg/exec';
-const VERSION = 'v1.0.7';
+const VERSION = 'v1.0.8';
 
 /* ============================================================
    KONSTANTEN
@@ -917,6 +917,8 @@ let sheetId  = null;
 let sheetUrl = null;
 
 let activeTab    = 'lr';
+const confirmPending = {};     // Tabs, deren Bestätigung gerade gespeichert wird
+const TAB_LABELS = { lr: 'LR', tr: 'TR', raid: 'Raid', szenario: 'Szenario' };
 let tabConfirmed = {};        // z.B. { lr: false, tr: false, raid: false, szenario: false }
 let eventChars   = { raid: 0 };                // Raid: 0 = nicht angemeldet, 1–3 = Anzahl Chars
 let szenarioChars = { aoe: 0, solo: 0 };       // Szenario: Anzahl AoE-Chars und 1o1-Chars (je 0–3)
@@ -1019,29 +1021,31 @@ function renderConfirmBar() {
   const btn = document.getElementById('confirm-btn');
   if (!btn) return;
   const confirmed = !!tabConfirmed[activeTab];
-  btn.disabled = confirmed;
+  const pending   = !!confirmPending[activeTab];
+  btn.disabled = confirmed || pending;
   btn.classList.toggle('done', confirmed);
-  btn.textContent = confirmed ? '✓  Bereits abgestimmt' : 'Abstimmung bestätigen';
+  btn.textContent = confirmed ? '✓  Bereits abgestimmt'
+                  : pending   ? 'Wird gespeichert…'
+                  :             'Abstimmung bestätigen';
 }
 
 async function confirmCurrentTab() {
-  const type = activeTab;
-  const btn  = document.getElementById('confirm-btn');
-  if (!btn || btn.disabled) return;
+  const type = activeTab;   // Tab beim Klick merken – Wechsel währenddessen ist erlaubt
+  if (tabConfirmed[type] || confirmPending[type]) return;
 
-  btn.disabled    = true;
-  btn.textContent = 'Wird gespeichert…';
+  confirmPending[type] = true;
+  renderConfirmBar();
 
   try {
     await scriptCall({ action: 'setConfirmed', sheetId, data: JSON.stringify({ type }) });
     tabConfirmed[type] = true;
-    showToast('Bestätigt ✓', 'success');
-    renderTabBar();
-    renderConfirmBar();
+    showToast(`${TAB_LABELS[type] ?? type} bestätigt ✓`, 'success');
   } catch (e) {
     showToast('Fehler: ' + e.message, 'error');
-    btn.disabled = false;
-    renderConfirmBar();
+  } finally {
+    delete confirmPending[type];
+    renderTabBar();
+    renderConfirmBar();   // zeigt den Status des Tabs, der JETZT offen ist
   }
 }
 
